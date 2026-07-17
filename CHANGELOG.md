@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.1.0 - 2026-07-17
+
 ### Added
 
 - Initial SwiftUI project structure.
