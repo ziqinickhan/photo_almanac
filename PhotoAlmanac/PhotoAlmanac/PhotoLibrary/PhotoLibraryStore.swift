@@ -5,7 +5,7 @@ import Observation
 @Observable
 final class OnThisDayStore {
     let client: any PhotoLibraryClient
-    let referenceDate: Date
+    private(set) var referenceDate: Date
     private(set) var authorization: PhotoLibraryAuthorization
     private(set) var memories: [OnThisDayMemory] = []
     private(set) var isLoading = false
@@ -54,5 +54,16 @@ final class OnThisDayStore {
         } catch {
             errorMessage = "Photo Almanac couldn’t load today’s memories. Please try again."
         }
+    }
+
+    func selectDate(_ date: Date, calendar: Calendar = .autoupdatingCurrent) async {
+        let selected = calendar.dateComponents([.month, .day], from: date)
+        let referenceYear = calendar.component(.year, from: referenceDate)
+        guard let normalizedDate = calendar.date(
+            from: DateComponents(year: referenceYear, month: selected.month, day: selected.day)
+        ) else { return }
+
+        referenceDate = normalizedDate
+        await reload()
     }
 }

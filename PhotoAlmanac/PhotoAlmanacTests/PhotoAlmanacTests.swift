@@ -63,6 +63,17 @@ struct PhotoAlmanacTests {
         #expect(store.isLoading == false)
     }
 
+    @Test func selectingDateKeepsReferenceYearAndReloads() async {
+        let client = TestPhotoLibraryClient(status: .authorized)
+        let store = OnThisDayStore(client: client, referenceDate: date(2026, 7, 17))
+
+        await store.selectDate(date(2024, 12, 25), calendar: calendar)
+
+        let components = calendar.dateComponents([.year, .month, .day], from: store.referenceDate)
+        #expect(components == DateComponents(year: 2026, month: 12, day: 25))
+        #expect(client.fetchCallCount == 1)
+    }
+
     @Test func intervalsMatchPriorYearsButExcludeCurrentYear() {
         let intervals = OnThisDayQuery.dateIntervals(
             matching: date(2026, 7, 17),
@@ -144,6 +155,10 @@ private final class TestPhotoLibraryClient: PhotoLibraryClient {
     }
 
     func thumbnail(for assetID: String, targetSize: CGSize) async -> UIImage? {
+        nil
+    }
+
+    func fullSizeImage(for assetID: String, targetSize: CGSize) async -> UIImage? {
         nil
     }
 }

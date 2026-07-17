@@ -79,6 +79,19 @@ final class SystemPhotoLibraryClient: PhotoLibraryClient {
     }
 
     func thumbnail(for assetID: String, targetSize: CGSize) async -> UIImage? {
+        await requestImage(for: assetID, targetSize: targetSize, contentMode: .aspectFill, resizeMode: .fast)
+    }
+
+    func fullSizeImage(for assetID: String, targetSize: CGSize) async -> UIImage? {
+        await requestImage(for: assetID, targetSize: targetSize, contentMode: .aspectFit, resizeMode: .exact)
+    }
+
+    private func requestImage(
+        for assetID: String,
+        targetSize: CGSize,
+        contentMode: PHImageContentMode,
+        resizeMode: PHImageRequestOptionsResizeMode
+    ) async -> UIImage? {
         guard let asset = PHAsset.fetchAssets(
             withLocalIdentifiers: [assetID],
             options: nil
@@ -88,14 +101,14 @@ final class SystemPhotoLibraryClient: PhotoLibraryClient {
 
         let options = PHImageRequestOptions()
         options.deliveryMode = .highQualityFormat
-        options.resizeMode = .fast
+        options.resizeMode = resizeMode
         options.isNetworkAccessAllowed = true
 
         return await withCheckedContinuation { continuation in
             imageManager.requestImage(
                 for: asset,
                 targetSize: targetSize,
-                contentMode: .aspectFill,
+                contentMode: contentMode,
                 options: options
             ) { image, info in
                 let isDegraded = (info?[PHImageResultIsDegradedKey] as? Bool) == true

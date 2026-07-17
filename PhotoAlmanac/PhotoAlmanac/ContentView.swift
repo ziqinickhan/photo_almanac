@@ -84,55 +84,83 @@ private struct PhotoAccessIntroduction: View {
 
 private struct OnThisDayView: View {
     let store: OnThisDayStore
+    @State private var isChoosingDate = false
+    @State private var selectedMemory: SelectedMemory?
 
     var body: some View {
-        if let errorMessage = store.errorMessage {
-            ContentUnavailableView {
-                Label("Unable to Load Memories", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(errorMessage)
-            } actions: {
-                Button("Try Again") {
-                    Task { await store.reload() }
-                }
-                .buttonStyle(.borderedProminent)
-            }
-        } else {
-            ScrollView {
-                LazyVStack(spacing: 24) {
-                    TodayHeader(
-                        date: store.referenceDate,
-                        photoCount: store.photoCount,
-                        yearCount: store.memories.count
-                    )
-
-                    if store.authorization == .limited {
-                        Label("Memories use selected photos only", systemImage: "checkmark.circle")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+        Group {
+            if let errorMessage = store.errorMessage {
+                ContentUnavailableView {
+                    Label("Unable to Load Memories", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(errorMessage)
+                } actions: {
+                    Button("Try Again") {
+                        Task { await store.reload() }
                     }
-
-                    if store.memories.isEmpty {
-                        ContentUnavailableView(
-                            "Nothing from this day—yet",
-                            systemImage: "calendar.badge.clock",
-                            description: Text("When past photos match today’s date, their memories will appear here.")
+                    .buttonStyle(.borderedProminent)
+                }
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 24) {
+                        TodayHeader(
+                            date: store.referenceDate,
+                            photoCount: store.photoCount,
+                            yearCount: store.memories.count
                         )
-                        .padding(.top, 28)
-                    } else {
-                        ForEach(store.memories) { memory in
-                            MemoryYearCard(
-                                memory: memory,
-                                referenceDate: store.referenceDate,
-                                client: store.client
+
+                        if store.authorization == .limited {
+                            Label("Memories use selected photos only", systemImage: "checkmark.circle")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+
+                        if store.memories.isEmpty {
+                            ContentUnavailableView(
+                                "Nothing from this day—yet",
+                                systemImage: "calendar.badge.clock",
+                                description: Text("When past photos match this date, their memories will appear here.")
                             )
+                            .padding(.top, 28)
+                        } else {
+                            ForEach(store.memories) { memory in
+                                MemoryYearCard(
+                                    memory: memory,
+                                    referenceDate: store.referenceDate,
+                                    client: store.client,
+                                    openAsset: { asset in
+                                        selectedMemory = SelectedMemory(memory: memory, selectedAssetID: asset.id)
+                                    }
+                                )
+                            }
                         }
                     }
+                    .padding(.horizontal)
+                    .padding(.bottom, 32)
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 32)
             }
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    isChoosingDate = true
+                } label: {
+                    Image(systemName: "calendar")
+                }
+                .accessibilityLabel("Choose memory date")
+            }
+        }
+        .sheet(isPresented: $isChoosingDate) {
+            MemoryDatePicker(
+                initialDate: store.referenceDate,
+                chooseDate: { date in
+                    Task { await store.selectDate(date) }
+                }
+            )
+        }
+        .fullScreenCover(item: $selectedMemory) { selection in
+            MemoryViewer(selection: selection, client: store.client)
         }
     }
 }
@@ -167,6 +195,7 @@ private struct MemoryYearCard: View {
     let memory: OnThisDayMemory
     let referenceDate: Date
     let client: any PhotoLibraryClient
+    let openAsset: (PhotoAssetReference) -> Void
 
     private let columns = [
         GridItem(.flexible(), spacing: 4),
@@ -188,17 +217,23 @@ private struct MemoryYearCard: View {
             }
 
             if let hero = memory.assets.first {
-                PhotoThumbnailView(asset: hero, client: client)
-                    .aspectRatio(16 / 10, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                Button { openAsset(hero) } label: {
+                    PhotoThumbnailView(asset: hero, client: client)
+                        .aspectRatio(16 / 10, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.plain)
             }
 
             if memory.assets.count > 1 {
                 LazyVGrid(columns: columns, spacing: 4) {
                     ForEach(memory.assets.dropFirst()) { asset in
-                        PhotoThumbnailView(asset: asset, client: client)
-                            .aspectRatio(1, contentMode: .fit)
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        Button { openAsset(asset) } label: {
+                            PhotoThumbnailView(asset: asset, client: client)
+                                .aspectRatio(1, contentMode: .fit)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -211,6 +246,122 @@ private struct MemoryYearCard: View {
         let currentYear = Calendar.autoupdatingCurrent.component(.year, from: referenceDate)
         let difference = max(currentYear - memory.year, 1)
         return "\(difference) \(difference == 1 ? "year" : "years") ago"
+    }
+}
+
+private struct MemoryDatePicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var date: Date
+    let chooseDate: (Date) -> Void
+
+    init(initialDate: Date, chooseDate: @escaping (Date) -> Void) {
+        _date = State(initialValue: initialDate)
+        self.chooseDate = chooseDate
+    }
+
+    var body: some View {
+        NavigationStack {
+            DatePicker(
+                "Memory date",
+                selection: $date,
+                displayedComponents: .date
+            )
+            .datePickerStyle(.graphical)
+            .padding()
+            .navigationTitle("Choose a Date")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Show Memories") {
+                        chooseDate(date)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+private struct SelectedMemory: Identifiable {
+    let memory: OnThisDayMemory
+    let selectedAssetID: String
+    var id: String { "\(memory.year)-\(selectedAssetID)" }
+}
+
+private struct MemoryViewer: View {
+    @Environment(\.dismiss) private var dismiss
+    let selection: SelectedMemory
+    let client: any PhotoLibraryClient
+    @State private var selectedAssetID: String
+
+    init(selection: SelectedMemory, client: any PhotoLibraryClient) {
+        self.selection = selection
+        self.client = client
+        _selectedAssetID = State(initialValue: selection.selectedAssetID)
+    }
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+
+            TabView(selection: $selectedAssetID) {
+                ForEach(selection.memory.assets) { asset in
+                    VStack(spacing: 14) {
+                        FullSizePhotoView(asset: asset, client: client)
+
+                        if let date = asset.creationDate {
+                            Text(date.formatted(date: .long, time: .shortened))
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.75))
+                        }
+                    }
+                    .padding(.vertical, 64)
+                    .tag(asset.id)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: selection.memory.assets.count > 1 ? .automatic : .never))
+
+            Button { dismiss() } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title)
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(.white)
+            }
+            .padding()
+            .accessibilityLabel("Close photo")
+        }
+    }
+}
+
+private struct FullSizePhotoView: View {
+    let asset: PhotoAssetReference
+    let client: any PhotoLibraryClient
+    @State private var image: UIImage?
+
+    var body: some View {
+        GeometryReader { proxy in
+            Group {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                } else {
+                    ProgressView()
+                        .tint(.white)
+                        .task(id: asset.id) {
+                            image = await client.fullSizeImage(
+                                for: asset.id,
+                                targetSize: proxy.size
+                            )
+                        }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 

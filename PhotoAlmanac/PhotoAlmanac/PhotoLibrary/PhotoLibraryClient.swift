@@ -40,4 +40,5 @@ protocol PhotoLibraryClient: AnyObject {
     func requestAuthorization() async -> PhotoLibraryAuthorization
     func fetchOnThisDay(for date: Date, calendar: Calendar) async throws -> OnThisDaySnapshot
     func thumbnail(for assetID: String, targetSize: CGSize) async -> UIImage?
+    func fullSizeImage(for assetID: String, targetSize: CGSize) async -> UIImage?
 }
